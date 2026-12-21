@@ -1346,8 +1346,9 @@
                 }
 
                 .acu-badge-pending { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-15deg); width: 80px; height: 80px; border: 4px solid #e74c3c; border-radius: 50%; color: #e74c3c; font-size: 20px; font-weight: 900; display: flex; align-items: center; justify-content: center; z-index: 50; pointer-events: none; opacity: 0.6; box-shadow: inset 0 0 10px rgba(231, 76, 60, 0.2); background: rgba(255,255,255,0.1); }
-                @keyframes acu-alert-pulse { 0% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(231, 76, 60, 0); } 100% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0); } }
-                .acu-btn-save-mode { color: #e74c3c !important; border-color: #e74c3c !important; animation: acu-alert-pulse 2s infinite; }
+                @keyframes acu-alert-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.58; } }
+                .acu-btn-save-mode { color: #e74c3c !important; border-color: #e74c3c !important; box-shadow: 0 0 0 1px rgba(231, 76, 60, 0.55); animation: acu-alert-pulse 2s ease-in-out infinite; }
+                @media (prefers-reduced-motion: reduce) { .acu-btn-save-mode { animation: none; } }
 
                 .acu-wrapper { --acu-highlight: #d35400; --acu-highlight-bg: rgba(211, 84, 0, 0.1); --acu-title-color: var(--acu-text-main); z-index: 20000; }
                 ${themeCss}
@@ -2042,6 +2043,44 @@
                     box-shadow: 0 2px 8px var(--acu-shadow);
                 }
                 #acu-float-menu.acu-float-side-left .acu-float-sub .acu-float-sub-label { right: auto; left: 48px; }
+                /* 移动端 GPU 性能优化：禁用常驻及高半径毛玻璃，提升背景不透明度保可读 */
+                @media (max-width: 768px), (hover: none) and (pointer: coarse) {
+                    #acu-app-v2 .acu-v2-drawer,
+                    #acu-app-v2 .acu-dialog,
+                    .acu-theme-apple .acu-nav-container,
+                    .acu-theme-apple .acu-data-display,
+                    .acu-theme-apple.acu-embedded-options-container,
+                    .acu-theme-apple.acu-embedded-options-container .acu-option-panel,
+                    .acu-theme-apple.acu-embedded-options-container .acu-opt-ctrl-bar,
+                    .acu-theme-apple.acu-embedded-options-container .acu-opt-content-wrapper,
+                    .acu-theme-blushglass .acu-nav-container,
+                    .acu-theme-blushglass .acu-data-display,
+                    .acu-theme-blushglass.acu-embedded-options-container,
+                    .acu-theme-blushglass.acu-embedded-options-container .acu-option-panel,
+                    .acu-theme-blushglass.acu-embedded-options-container .acu-opt-ctrl-bar,
+                    .acu-theme-blushglass.acu-embedded-options-container .acu-opt-content-wrapper,
+                    .acu-quick-view-card.acu-theme-blushglass,
+                    .acu-quick-view-card.acu-theme-lavender,
+                    .acu-nav-container,
+                    .acu-option-panel,
+                    .acu-data-display,
+                    .acu-cell-menu,
+                    .acu-dash-ctrl-bar,
+                    .acu-dash-content-wrapper,
+                    .acu-rep-ctrl-bar,
+                    .acu-rep-content-wrapper,
+                    #acu-float-options.acu-float-window .acu-option-panel,
+                    #acu-float-ball.acu-float-ball {
+                        -webkit-backdrop-filter: none !important;
+                        backdrop-filter: none !important;
+                    }
+                    #acu-app-v2 .acu-v2-drawer,
+                    #acu-app-v2 .acu-dialog { background: #ffffff !important; }
+                    .acu-theme-apple.acu-embedded-options-container { background: #f5f5f7 !important; }
+                    .acu-theme-blushglass.acu-embedded-options-container { background: rgba(255, 252, 253, 0.96) !important; }
+                    .acu-quick-view-card.acu-theme-blushglass { background: rgba(255, 252, 253, 0.96) !important; }
+                    .acu-quick-view-card.acu-theme-lavender { background: rgba(251, 248, 255, 0.96) !important; }
+                }
             </style>
         `;
         $('head').append(styles);
@@ -5919,9 +5958,26 @@ const checkRowChanged = (realIdx, row) => {
         let tables = initialTables;
         const { $ } = getCore();
         const stopSelectors = '.acu-data-display, .acu-nav-container, .acu-wrapper, .acu-edit-overlay, .acu-quick-view-overlay, .acu-cell-menu';
-        $('body').off('wheel touchstart touchmove touchend click', stopSelectors).on('wheel touchstart touchmove touchend click', stopSelectors, function(e) {
-            e.stopPropagation();
-        });
+        $('body').off('wheel touchstart touchmove touchend click', stopSelectors);
+        const stopBody = ($('body')[0] || document.body);
+        if (stopBody && typeof stopBody.addEventListener === 'function') {
+            if (stopBody.__acuStopPropHandler && stopBody.__acuStopPropEvents) {
+                for (const evName of stopBody.__acuStopPropEvents) {
+                    stopBody.removeEventListener(evName, stopBody.__acuStopPropHandler);
+                }
+            }
+            const stopHandler = function(e) {
+                if (e.target && typeof e.target.closest === 'function' && e.target.closest(stopSelectors)) {
+                    e.stopPropagation();
+                }
+            };
+            const passiveEvents = ['wheel', 'touchstart', 'touchmove'];
+            const activeEvents = ['touchend', 'click'];
+            for (const evName of passiveEvents) stopBody.addEventListener(evName, stopHandler, { passive: true });
+            for (const evName of activeEvents) stopBody.addEventListener(evName, stopHandler);
+            stopBody.__acuStopPropHandler = stopHandler;
+            stopBody.__acuStopPropEvents = passiveEvents.concat(activeEvents);
+        }
         
         // 点面板外自动收起：用原生监听挂在 document 的冒泡阶段，不用 jQuery 绑在 body 上。
         // 泉此方悬浮窗 7.5+ 的「原生编辑保护」会检查消息编辑按钮（小铅笔）所有上层元素上的
@@ -6661,6 +6717,7 @@ const checkRowChanged = (realIdx, row) => {
                 catchupTimer = setInterval(() => {
                     try {
                         if (Date.now() - catchupStartTs > CATCHUP_MAX_MS) { finishCatchup(false); return; }
+                        if (typeof document !== 'undefined' && document.hidden) return;
                         if (inEditingContext()) return; // 用户编辑/弹窗打开中不打扰
                         if (!apiDB || typeof apiDB.exportTableAsJson !== 'function') { stopCatchupPoll(); return; }
                         const fp = lightFingerprint(apiDB.exportTableAsJson());
@@ -7558,6 +7615,7 @@ const checkRowChanged = (realIdx, row) => {
                 // 走开，inEditingContext 会一直 return，POLL_MAX_MS 永远评估不到，
                 // 这个 interval 就每 2s 空转到天荒地老（追平轮询那边顺序是对的）。
                 if (Date.now() - fillPollStartedAt > POLL_MAX_MS) { stopFillPoll(); return; }
+                if (typeof document !== 'undefined' && document.hidden) return;
                 if (inEditingContext()) return; // 用户编辑中不打扰
                 if (!api || typeof api.exportTableAsJson !== 'function') { stopFillPoll(); return; }
                 // 先取轻量指纹判断是否变化；只有变化才 clone 全表（避免每次都深拷贝）。
